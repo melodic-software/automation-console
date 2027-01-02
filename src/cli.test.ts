@@ -908,3 +908,43 @@ test("resolveRemoteIngressOptions parses --remote-ingress-require-jwt-reads from
     /AUTOMATION_CONSOLE_REMOTE_INGRESS_REQUIRE_JWT_READS must be on or off/u,
   );
 });
+
+test("resolveRemoteIngressOptions requires an allowed email for remote HIL from CLI and env", () => {
+  const port = { "remote-ingress-port": "8776" };
+  const allowHilFlag = { ...port, "remote-ingress-allow-hil": true };
+  const allowHilEnv = { AUTOMATION_CONSOLE_REMOTE_INGRESS_ALLOW_HIL: "on" };
+  const refused =
+    /--remote-ingress-allow-hil requires --remote-ingress-allowed-email or AUTOMATION_CONSOLE_REMOTE_INGRESS_ALLOWED_EMAILS; otherwise leave remote HIL off/u;
+
+  for (const emails of [undefined, "", "  ", ",", " , ,"]) {
+    const emailEnv = { AUTOMATION_CONSOLE_REMOTE_INGRESS_ALLOWED_EMAILS: emails };
+    const emailFlag = { "remote-ingress-allowed-email": emails === undefined ? [] : [emails] };
+    assert.throws(() => resolveRemoteIngressOptions(allowHilFlag, emailEnv), refused);
+    assert.throws(
+      () => resolveRemoteIngressOptions(port, { ...allowHilEnv, ...emailEnv }),
+      refused,
+    );
+    assert.throws(
+      () => resolveRemoteIngressOptions({ ...allowHilFlag, ...emailFlag }, {}),
+      refused,
+    );
+    assert.throws(
+      () => resolveRemoteIngressOptions({ ...port, ...emailFlag }, allowHilEnv),
+      refused,
+    );
+  }
+
+  const email = "op@example.org";
+  const emailEnv = { AUTOMATION_CONSOLE_REMOTE_INGRESS_ALLOWED_EMAILS: email };
+  for (const options of [
+    resolveRemoteIngressOptions({ ...allowHilFlag, "remote-ingress-allowed-email": [email] }, {}),
+    resolveRemoteIngressOptions(port, { ...allowHilEnv, ...emailEnv }),
+  ]) {
+    assert.equal(options?.allowHilMutations, true);
+    assert.deepEqual(options?.allowedEmails, [email]);
+  }
+
+  const readOnly = resolveRemoteIngressOptions(port, {});
+  assert.equal(readOnly?.allowHilMutations, false);
+  assert.deepEqual(readOnly?.allowedEmails, []);
+});

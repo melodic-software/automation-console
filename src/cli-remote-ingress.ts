@@ -40,12 +40,14 @@ export const REMOTE_INGRESS_OPTION_DOCS = {
   },
   "remote-ingress-allow-hil": {
     flag: "--remote-ingress-allow-hil",
-    summary: "Allow JWT-verified remote HIL async-resume and release-hold",
+    summary:
+      "Allow JWT-verified remote HIL async-resume and release-hold (requires an allowed email)",
   },
   "remote-ingress-allowed-email": {
     flag: "--remote-ingress-allowed-email",
     arg: "<email>",
-    summary: "Restrict JWT-verified requests to these Access emails (repeatable)",
+    summary:
+      "Restrict JWT-verified requests to these Access emails (repeatable; required for remote HIL)",
   },
   "remote-ingress-require-jwt-reads": {
     flag: "--remote-ingress-require-jwt-reads",
@@ -87,6 +89,11 @@ function resolveSwitch(flag: boolean | undefined, env: Env, name: string): boole
   throw new RangeError(`${ENV_PREFIX}${name} must be on or off (got "${raw}")`);
 }
 
+function resolveAllowedEmails(flag: readonly string[] | undefined, env: Env): string[] {
+  const raw = flag?.length ? flag : [env[`${ENV_PREFIX}ALLOWED_EMAILS`] ?? ""];
+  return raw.flatMap((value) => value.split(/[\s,]+/u)).filter(Boolean);
+}
+
 export function resolveRemoteIngressOptions(
   values: RemoteIngressValues,
   env: Env,
@@ -108,10 +115,12 @@ export function resolveRemoteIngressOptions(
     }
     return undefined;
   }
-  const flagEmails = values["remote-ingress-allowed-email"];
-  const emails = flagEmails?.length
-    ? flagEmails
-    : (env[`${ENV_PREFIX}ALLOWED_EMAILS`]?.split(/[\s,]+/u) ?? []);
+  const allowedEmails = resolveAllowedEmails(values["remote-ingress-allowed-email"], env);
+  if (allowHilMutations && allowedEmails.length === 0) {
+    throw new RangeError(
+      `--remote-ingress-allow-hil requires --remote-ingress-allowed-email or ${ENV_PREFIX}ALLOWED_EMAILS; otherwise leave remote HIL off`,
+    );
+  }
   return {
     port,
     allowHilMutations,
@@ -119,6 +128,6 @@ export function resolveRemoteIngressOptions(
     allowedOrigin: pick(values["remote-ingress-origin"], env, "ORIGIN"),
     accessTeamDomain: pick(values["remote-ingress-access-team"], env, "ACCESS_TEAM"),
     accessAud: pick(values["remote-ingress-access-aud"], env, "ACCESS_AUD"),
-    allowedEmails: emails.map((email) => email.trim()).filter(Boolean),
+    allowedEmails,
   };
 }
